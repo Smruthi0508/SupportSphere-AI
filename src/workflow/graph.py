@@ -11,7 +11,7 @@ from src.workflow.state import SupportState
 from src.rag.retriever import retrieve_context
 from src.agents.support_crew import run_support_crew
 from src.workflow.approval import process_human_decision
-
+from src.integrations.n8n_client import send_to_n8n
 
 def retrieve_policy(state: SupportState):
     context = retrieve_context(state["customer_query"])
@@ -94,12 +94,22 @@ def human_approval(state: SupportState):
         state["agent_result"]
     )
 
+    if result["status"] == "APPROVED":
+        email_sent = send_to_n8n(
+            state["customer_query"],
+            result["approved_response"]
+        )
+
+        if email_sent:
+            print("Approved response email sent successfully.")
+        else:
+            print("Warning: Approved response email could not be sent.")
+
     return {
         "approval_decision": decision,
         "status": result["status"],
         "approved_response": result["approved_response"]
     }
-
 
 def build_support_graph():
     workflow = StateGraph(SupportState)
