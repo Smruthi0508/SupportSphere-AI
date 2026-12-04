@@ -1,0 +1,35 @@
+# Billing and Refund Policy
+
+**Company:** SupportSphere AI Demo Company
+
+## 1. Standard Refund Policy
+
+1. Customers are eligible for a refund within 30 days of the purchase date.
+2. Refund requests submitted after 30 days are outside the standard refund window.
+3. Refund exceptions require supervisor approval.
+4. Supervisor approval does not guarantee that a refund will be granted.
+
+## 2. Warranty Policy
+
+1. Laptops include a one-year warranty from the date of purchase.
+2. Customers experiencing product defects within the warranty period may request warranty assistance.
+
+## 3. Defective Product Policy
+
+1. Defective products may qualify for repair.
+2. Eligibility for repair must be assessed before confirming a repair service.
+3. This policy does not guarantee a replacement or refund.
+
+## 4. Exception Handling
+
+1. Requests for exceptions to the standard refund policy must be escalated to a supervisor.
+2. The supervisor reviews the request and makes the final decision.
+3. Support agents must not promise an exception before approval.
+
+## 5. Support Agent Guidelines
+
+1. Explain the standard refund window clearly.
+2. Check warranty eligibility for defective products.
+3. Do not promise refunds, replacements, or repairs without authorization.
+4. Escalate refund exceptions for supervisor review.
+5. Cite the actual source document and page number when providing policy information.
