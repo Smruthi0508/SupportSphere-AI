@@ -65,9 +65,40 @@ st.markdown(
         letter-spacing: -0.5px;
     }
 
-    p, label, [data-testid="stMarkdownContainer"] {
-        color: var(--brown);
-    }
+    
+/* Main application text */
+[data-testid="stAppViewContainer"] {
+    color: #39291F !important;
+}
+
+[data-testid="stAppViewContainer"] .stMarkdown,
+[data-testid="stAppViewContainer"] .stMarkdown p,
+[data-testid="stAppViewContainer"] [data-testid="stMarkdownContainer"],
+[data-testid="stAppViewContainer"] label,
+[data-testid="stAppViewContainer"] [data-testid="stWidgetLabel"] p,
+[data-testid="stAppViewContainer"] .stCaption {
+    color: #39291F !important;
+}
+
+/* Input fields */
+[data-testid="stAppViewContainer"] textarea,
+[data-testid="stAppViewContainer"] input {
+    color: #39291F !important;
+    background-color: #FFFDF8 !important;
+}
+
+/* Placeholder text */
+[data-testid="stAppViewContainer"] textarea::placeholder,
+[data-testid="stAppViewContainer"] input::placeholder {
+    color: #88796A !important;
+    opacity: 1;
+}
+
+/* Preserve sidebar colors */
+[data-testid="stSidebar"] * {
+    color: #F6F0E5;
+}
+
 
     [data-testid="stSidebar"] {
         background: var(--brown);
@@ -396,20 +427,33 @@ def current_status():
     return result.get("status", "READY")
 
 
+def check_pending_interrupt(config):
+    try:
+        snapshot = st.session_state.graph.get_state(config)
+
+        return any(
+            bool(getattr(task, "interrupts", ()))
+            for task in snapshot.tasks
+        )
+
+    except Exception as error:
+        print(f"Could not inspect workflow state: {error}")
+        return False
+
+
 def workflow_steps():
     result = st.session_state.result or {}
     has_result = bool(result)
     has_context = bool(result.get("retrieved_context"))
     has_agent = bool(result.get("agent_result"))
+
     validation = result.get("validation") or {}
     validated = bool(validation.get("valid"))
+
     status = result.get("status", "")
     approved = status == "APPROVED"
     rejected = status == "REJECTED"
-    awaiting = st.session_state.pending or status in {
-        "PENDING_HUMAN_REVIEW",
-        "PENDING",
-    }
+    awaiting = st.session_state.pending
 
     return [
         ("💬", "Customer", has_result, has_result),
@@ -419,7 +463,6 @@ def workflow_steps():
         ("♙", "Approval", approved or rejected, awaiting),
         ("✉", "Email", approved, approved),
     ]
-
 
 def render_workflow_timeline():
     steps = workflow_steps()
@@ -454,20 +497,30 @@ def render_status_badge(status):
     return f'<span class="status neutral">{html.escape(str(status))}</span>'
 
 
+
 def run_supervisor_decision(decision):
+    config = {
+        "configurable": {
+            "thread_id": st.session_state.thread_id
+        }
+    }
+
     with st.spinner("Recording supervisor decision..."):
         try:
             final_result = st.session_state.graph.invoke(
                 Command(resume=decision),
-                config={
-                    "configurable": {
-                        "thread_id": st.session_state.thread_id
-                    }
-                },
+                config=config,
             )
+
             st.session_state.result = final_result
-            st.session_state.pending = False
+
+            st.session_state.pending = (
+                bool(final_result.get("__interrupt__"))
+                or check_pending_interrupt(config)
+            )
+
             st.rerun()
+
         except Exception as error:
             st.error(f"Approval workflow error: {error}")
 
@@ -652,7 +705,10 @@ if page == "Dashboard":
                             config=config,
                         )
                         st.session_state.result = result
-                        st.session_state.pending = bool(result.get("__interrupt__"))
+                        st.session_state.pending = (
+    bool(result.get("__interrupt__"))
+    or check_pending_interrupt(config)
+)
                         st.rerun()
                     except Exception as error:
                         st.error(f"Workflow error: {error}")

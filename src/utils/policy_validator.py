@@ -14,10 +14,13 @@ def validate_policy_response(response, customer_query, retrieved_context=""):
     issues = []
 
     refund_requested = "refund" in query_text
-    purchase_is_over_30_days = (
-        "45 days" in query_text or "45 day" in query_text
+    purchase_is_over_30_days = bool(
+        re.search(r"\b(?:31|[3-9]\d|[1-9]\d{2,})\s*days?\b", query_text)
     )
 
+    # -----------------------------------------------------
+    # REFUND POLICY VALIDATION
+    # -----------------------------------------------------
     if refund_requested and purchase_is_over_30_days:
 
         if not re.search(r"\b30[\s-]?days?\b", response_text):
@@ -25,73 +28,205 @@ def validate_policy_response(response, customer_query, retrieved_context=""):
                 "Response must explain the standard 30-day refund window."
             )
 
-        # Check supervisor approval requirement.
-        supervisor_approval_present = bool(
-            re.search(
-                r"refund exceptions? require supervisor approval",
-                response_text
-            )
-            or re.search(
-                r"supervisor approval is required for refund exceptions?",
-                response_text
-            )
-            or re.search(
-                r"refund exceptions? must be approved by a supervisor",
-                response_text
-            )
-        )
+        supervisor_patterns = [
+            r"refund exceptions? require supervisor approval",
+            r"supervisor approval is required for refund exceptions?",
+            r"refund exceptions? must be approved by a supervisor"
+        ]
 
-        if not supervisor_approval_present:
+        if not any(
+            re.search(pattern, response_text)
+            for pattern in supervisor_patterns
+        ):
             issues.append(
-                "Response must state that refund exceptions require supervisor approval."
+                "Response must state that refund exceptions require "
+                "supervisor approval."
             )
 
-        # Check that approval does not guarantee a refund.
-        no_guarantee_present = bool(
-            re.search(
-                r"supervisor approval does not guarantee (that )?a refund",
-                response_text
-            )
-            or re.search(
-                r"supervisor approval doesn't guarantee a refund",
-                response_text
-            )
-            or re.search(
-                r"approval does not guarantee a refund",
-                response_text
-            )
-        )
+        guarantee_patterns = [
+            r"supervisor approval does not guarantee "
+            r"(?:that )?(?:a )?refund",
+            r"supervisor approval doesn't guarantee "
+            r"(?:that )?(?:a )?refund",
+            r"approval does not guarantee "
+            r"(?:that )?(?:a )?refund",
+            r"approval is not a guarantee of a refund",
+            r"approval does not mean a refund will be granted"
+        ]
 
-        if not no_guarantee_present:
+        if not any(
+            re.search(pattern, response_text)
+            for pattern in guarantee_patterns
+        ):
             issues.append(
                 "Response must clarify that supervisor approval "
                 "does not guarantee a refund."
             )
 
-        # Prevent explicit refund promises.
-        if any(phrase in response_text for phrase in [
+        refund_promises = [
             "we guarantee a refund",
             "you are guaranteed a refund",
-            "you will receive a refund"
-        ]):
-            issues.append("Response must not guarantee a refund.")
+            "you will receive a refund",
+            "we will issue your refund",
+            "your refund has been approved"
+        ]
 
-        # Prevent explicit replacement promises.
-        if any(phrase in response_text for phrase in [
+        if any(phrase in response_text for phrase in refund_promises):
+            issues.append(
+                "Response must not promise or confirm a refund."
+            )
+
+        replacement_promises = [
             "we guarantee a replacement",
             "you are guaranteed a replacement",
-            "you will receive a replacement"
-        ]):
-            issues.append("Response must not guarantee a replacement.")
+            "you will receive a replacement",
+            "we will replace your laptop",
+            "your replacement has been approved"
+        ]
 
-    # Detect unresolved placeholders.
+        if any(
+            phrase in response_text
+            for phrase in replacement_promises
+        ):
+            issues.append(
+                "Response must not promise or confirm a replacement."
+            )
+        # UNCONFIRMED WARRANTY ELIGIBILITY CLAIMS
+    unsupported_warranty_claims = [
+        "you are eligible for warranty assistance",
+        "you are covered under the warranty",
+        "your laptop is covered under warranty",
+        "your warranty claim is approved",
+        "your warranty eligibility is confirmed"
+    ]
+
+    if any(phrase in response_text for phrase in unsupported_warranty_claims):
+        issues.append(
+            "Response must not claim confirmed warranty eligibility "
+            "when the policy only allows customers to request warranty assistance."
+        )
+    # -----------------------------------------------------
+    # WARRANTY AND REPAIR ELIGIBILITY VALIDATION
+    # -----------------------------------------------------
+    laptop_issue = (
+        "laptop" in query_text
+        and any(term in query_text for term in [
+            "warranty",
+            "stopped working",
+            "not working",
+            "not turn on",
+            "does not turn on",
+            "defective",
+            "defect"
+        ])
+    )
+
+    if laptop_issue and "one-year warranty" in context_text:
+
+        warranty_patterns = [
+            r"one[- ]year warranty",
+            r"1[- ]year warranty"
+        ]
+
+        if not any(
+            re.search(pattern, response_text)
+            for pattern in warranty_patterns
+        ):
+            issues.append(
+                "Response must explain the one-year laptop warranty."
+            )
+
+        repair_assessment_patterns = [
+            r"repair eligibility must be assessed",
+            r"eligibility for repair must be assessed",
+            r"assess(?:ed|ment of) (?:the )?repair eligibility",
+            r"repair must be assessed before"
+        ]
+
+        if not any(
+            re.search(pattern, response_text)
+            for pattern in repair_assessment_patterns
+        ):
+            issues.append(
+                "Response must explain that repair eligibility "
+                "must be assessed before confirming a repair."
+            )
+
+    # -----------------------------------------------------
+    # UNAUTHORIZED REPAIR PROMISES
+    # -----------------------------------------------------
+    repair_promises = [
+        "we will repair your laptop",
+        "we will repair the product",
+        "your laptop will be repaired",
+        "your product will be repaired",
+        "your repair has been approved"
+    ]
+
+    if any(phrase in response_text for phrase in repair_promises):
+        issues.append(
+            "Response must not promise or confirm an unauthorized repair."
+        )
+
+    # -----------------------------------------------------
+    # UNSUPPORTED FOLLOW-UP COMMITMENTS
+    # -----------------------------------------------------
+    unsupported_commitments = [
+        "we will contact you shortly",
+        "we will be in touch with you shortly",
+        "please wait for further instructions from our supervisor",
+        "we will review your request and respond with a decision as soon as possible",
+        "we will process your request as soon as possible",
+        "we will notify you of the next steps",
+        "we will update you shortly",
+        "you will receive an update soon",
+        "we will provide an update as soon as possible",
+        "we recommend that you contact our technical support team",
+        "contact our technical support team",
+        "we will provide you with an update as soon as possible",
+"we will provide an update soon",
+"we will get back to you as soon as possible",
+"we will update you as soon as possible",
+"we will inform you of the decision",
+"we will notify you once the review is complete",
+"we will contact you after the supervisor review",
+    ]
+
+    for phrase in unsupported_commitments:
+        if phrase in response_text and phrase not in context_text:
+            issues.append(
+                "Response contains an unsupported customer follow-up "
+                "commitment."
+            )
+            break
+         # INTERNAL ANALYSIS LEAKAGE
+    internal_note_patterns = [
+        "this response strictly adheres",
+        "this response follows the supplied company policy",
+        "deterministic policy validation",
+        "internal analysis:",
+        "reviewer comments:"
+    ]
+
+    if any(phrase in response_text for phrase in internal_note_patterns):
+        issues.append(
+            "Customer response contains internal analysis or system commentary."
+        )
+    # -----------------------------------------------------
+    # PLACEHOLDER DETECTION
+    # -----------------------------------------------------
     placeholder_patterns = [
-    r"\[your name\]",
-    r"\[your support team\]",
-    r"\[company name\]",
-    r"\[customer name\]",
-    r"\[your company\]"
-]
+        r"\[your name\]",
+        r"\[your support team\]",
+        r"\[company name\]",
+        r"\[customer name\]",
+        r"\[your company\]",
+        r"\[company\]",
+r"\[company name\]",
+r"\[business name\]",
+r"\[support agent\]",
+r"\[agent name\]",
+    ]
 
     for pattern in placeholder_patterns:
         if re.search(pattern, response_text):
@@ -100,7 +235,9 @@ def validate_policy_response(response, customer_query, retrieved_context=""):
             )
             break
 
-    # Verify cited PDF filenames against retrieved context.
+    # -----------------------------------------------------
+    # SOURCE FILENAME VALIDATION
+    # -----------------------------------------------------
     cited_files = re.findall(
         r"\b[\w-]+(?:_[\w-]+)*\.pdf\b",
         response_text
@@ -122,7 +259,9 @@ def validate_policy_response(response, customer_query, retrieved_context=""):
                 f"Unverified source citation: {filename.strip()}"
             )
 
-    # Verify cited page numbers against retrieved context.
+    # -----------------------------------------------------
+    # PAGE NUMBER VALIDATION
+    # -----------------------------------------------------
     cited_pages = re.findall(
         r"\bpage\s+(\d+)\b",
         response_text
@@ -141,7 +280,9 @@ def validate_policy_response(response, customer_query, retrieved_context=""):
                 f"Unverified page citation: Page {page}"
             )
 
-    # Verify cited section numbers against retrieved context.
+    # -----------------------------------------------------
+    # SECTION NUMBER VALIDATION
+    # -----------------------------------------------------
     cited_sections = re.findall(
         r"\bsection\s+(\d+)\b",
         response_text
@@ -160,6 +301,9 @@ def validate_policy_response(response, customer_query, retrieved_context=""):
                 f"Unverified section citation: Section {section}"
             )
 
+    # -----------------------------------------------------
+    # FINAL VALIDATION RESULT
+    # -----------------------------------------------------
     return {
         "valid": len(issues) == 0,
         "issues": issues

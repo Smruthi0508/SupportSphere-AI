@@ -1,8 +1,6 @@
 
 import asyncio
 
-from src.a2a.specialist_client import request_warranty_assessment
-
 from langgraph.graph import StateGraph, START, END
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.types import interrupt
@@ -11,7 +9,9 @@ from src.workflow.state import SupportState
 from src.rag.retriever import retrieve_context
 from src.agents.support_crew import run_support_crew
 from src.workflow.approval import process_human_decision
+from src.a2a.specialist_client import request_warranty_assessment
 from src.integrations.n8n_client import send_to_n8n
+
 
 def retrieve_policy(state: SupportState):
     context = retrieve_context(state["customer_query"])
@@ -22,11 +22,6 @@ def retrieve_policy(state: SupportState):
 
 
 def run_warranty_specialist(state: SupportState):
-    """
-    Consult the Warranty Specialist through A2A
-    when the customer query involves warranty or defects.
-    """
-
     query = state["customer_query"].lower()
 
     warranty_keywords = [
@@ -77,22 +72,44 @@ def run_agents(state: SupportState):
 
 
 def check_validation(state: SupportState):
-    if state["validation"]["valid"]:
+    validation = state.get("validation") or {}
+
+    if validation.get("valid") and state.get("approval_required"):
         return "human_approval"
 
-    return "rejected"
+    return "validation_failed"
+
+
+def validation_failed(state: SupportState):
+    print("\n--- VALIDATION FAILED ---")
+
+    for issue in (state.get("validation") or {}).get("issues", []):
+        print("ISSUE:", issue)
+
+    return {
+        "status": "VALIDATION_FAILED",
+        "approval_required": False,
+        "approval_decision": "",
+        "approved_response": ""
+    }
 
 
 def human_approval(state: SupportState):
+    # LangGraph pauses here until a supervisor responds.
     decision = interrupt({
         "message": "Supervisor approval required.",
-        "customer_response": state["agent_result"]
+        "customer_query": state["customer_query"],
+        "customer_response": state["agent_result"],
+        "validation": state["validation"],
+        "review_report": state["review_report"]
     })
 
     result = process_human_decision(
         decision,
         state["agent_result"]
     )
+
+    email_sent = False
 
     if result["status"] == "APPROVED":
         email_sent = send_to_n8n(
@@ -103,13 +120,17 @@ def human_approval(state: SupportState):
         if email_sent:
             print("Approved response email sent successfully.")
         else:
-            print("Warning: Approved response email could not be sent.")
+            print(
+                "WARNING: Approved response email could not be sent."
+            )
 
     return {
         "approval_decision": decision,
         "status": result["status"],
-        "approved_response": result["approved_response"]
+        "approved_response": result["approved_response"],
+        "approval_required": False
     }
+
 
 def build_support_graph():
     workflow = StateGraph(SupportState)
@@ -120,11 +141,11 @@ def build_support_graph():
         run_warranty_specialist
     )
     workflow.add_node("run_agents", run_agents)
+    workflow.add_node("validation_failed", validation_failed)
     workflow.add_node("human_approval", human_approval)
 
     workflow.add_edge(START, "retrieve_policy")
 
-    # Correct sequential execution
     workflow.add_edge(
         "retrieve_policy",
         "run_warranty_specialist"
@@ -140,10 +161,11 @@ def build_support_graph():
         check_validation,
         {
             "human_approval": "human_approval",
-            "rejected": END
+            "validation_failed": "validation_failed"
         }
     )
 
+    workflow.add_edge("validation_failed", END)
     workflow.add_edge("human_approval", END)
 
     memory = MemorySaver()
